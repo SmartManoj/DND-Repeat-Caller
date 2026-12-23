@@ -29,9 +29,15 @@ object Screening {
         false
     }
 
-    /** Called by the screening service. [number] is empty for a call without a number. */
-    fun onScreened(ctx: Context, number: String) {
-        Store(ctx).screened = ScreenedCall(number, System.currentTimeMillis(), used = false)
+    /**
+     * Called by the screening service. [number] is empty for a call without a number.
+     * Returns false if the app is off: then it keeps no caller data.
+     */
+    fun onScreened(ctx: Context, number: String): Boolean {
+        val store = Store(ctx)
+        if (!store.enabled) return false
+        store.screened = ScreenedCall(number, System.currentTimeMillis(), used = false)
+        return true
     }
 
     /** Called when the phone starts to ring. */

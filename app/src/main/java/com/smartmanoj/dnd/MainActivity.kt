@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
 import android.app.role.RoleManager
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -66,7 +67,7 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
             setOnCheckedChangeListener { _, on -> store.backupAlarm = on }
         }
         findViewById<Button>(R.id.zenSettings).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS))
+            openSettings(Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS))
         }
         findViewById<Button>(R.id.appSettings).setOnClickListener { openAppSettings() }
         findViewById<Button>(R.id.clearLog).setOnClickListener {
@@ -126,7 +127,7 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
             missing.isNotEmpty() -> requestPermissions(missing.toTypedArray(), REQUEST_PERMISSIONS)
             roleMissing() -> requestRole()
             Notifier.trackingBlocked(this) -> openAppSettings()
-            fullScreenBlocked() -> startActivity(
+            fullScreenBlocked() -> openSettings(
                 Intent(
                     Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
                     Uri.fromParts("package", packageName, null)
@@ -164,7 +165,20 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
     }
 
     private fun openDefaultApps() {
-        startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+        openSettings(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+    }
+
+    /** Opens a settings page. Not each phone has each page: then the main settings open. */
+    private fun openSettings(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            try {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            } catch (e2: ActivityNotFoundException) {
+                // No settings app: there is nothing to open.
+            }
+        }
     }
 
     /** Android 14 and later can refuse the full-screen call screen of an app. */
@@ -183,7 +197,7 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
     }
 
     private fun openAppSettings() {
-        startActivity(
+        openSettings(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
         )
     }
@@ -220,7 +234,8 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
         }
         if (noRole) {
             lines += "This app is not the phone's \"Caller ID & spam app\". Android gives the " +
-                "caller's number only to that app."
+                "caller's number only to that app. This app allows all calls: it blocks no call. " +
+                "Android uses only one such app, so the app that has this role now loses it."
         }
         if (blocked && Manifest.permission.POST_NOTIFICATIONS !in missing) {
             lines += "Notifications of this app are off. Turn on the app's notifications and the " +
@@ -231,7 +246,11 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
                 "screen does not open on a locked phone."
         }
         if (lines.isEmpty()) {
-            lines += "If the same number calls again in 15 minutes, the phone rings during Do Not Disturb."
+            lines += if (store.enabled) {
+                "If the same number calls again in 15 minutes, the phone rings during Do Not Disturb."
+            } else {
+                "The app is off. It does nothing for incoming calls."
+            }
         }
         detailView.text = lines.joinToString("\n")
         grantButton.visibility =

@@ -15,7 +15,6 @@ class ScreeningService : CallScreeningService() {
         respondToCall(details, CallResponse.Builder().build())
         if (details.callDirection != Call.Details.DIRECTION_INCOMING) return
         val number = details.handle?.schemeSpecificPart.orEmpty()
-        Screening.onScreened(applicationContext, number)
-        Log.i(Engine.TAG, "SCREENED $number")
+        if (Screening.onScreened(applicationContext, number)) Log.i(Engine.TAG, "SCREENED $number")
     }
 }
