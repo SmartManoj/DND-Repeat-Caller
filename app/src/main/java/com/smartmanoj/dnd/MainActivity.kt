@@ -4,7 +4,10 @@ import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
 import android.app.role.RoleManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -31,6 +34,11 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
     private lateinit var pauseView: TextView
     private lateinit var logView: TextView
     private var roleAskedAt = 0L
+
+    /** Do Not Disturb can change while this screen is open, for example from Quick Settings. */
+    private val zenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = refresh()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,11 +78,19 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
     override fun onResume() {
         super.onResume()
         store.prefs.registerOnSharedPreferenceChangeListener(this)
+        val zenChanges = IntentFilter(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+        zenChanges.addAction(NotificationManager.ACTION_NOTIFICATION_POLICY_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(zenReceiver, zenChanges, RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(zenReceiver, zenChanges)
+        }
         refresh()
     }
 
     override fun onPause() {
         store.prefs.unregisterOnSharedPreferenceChangeListener(this)
+        unregisterReceiver(zenReceiver)
         super.onPause()
     }
 
