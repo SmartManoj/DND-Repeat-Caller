@@ -27,6 +27,12 @@ data class CallEntry(
     }
 }
 
+/**
+ * A number that the call screening service got. [used] is true after the app connected the
+ * number to a call that rings.
+ */
+data class ScreenedCall(val number: String, val time: Long, val used: Boolean)
+
 /** Settings, the call history and the activity log. All data stays on the phone. */
 class Store(ctx: Context) {
     private val app = ctx.applicationContext
@@ -46,6 +52,28 @@ class Store(ctx: Context) {
         set(v) {
             prefs.edit().apply {
                 if (v == null) remove(KEY_CURRENT) else putString(KEY_CURRENT, v.toJson().toString())
+            }.commit()
+        }
+
+    /** The last number from the call screening service. Only the Play variant uses this. */
+    var screened: ScreenedCall?
+        get() {
+            val number = prefs.getString(KEY_SCREENED_NUMBER, null) ?: return null
+            return ScreenedCall(
+                number,
+                prefs.getLong(KEY_SCREENED_TIME, 0),
+                prefs.getBoolean(KEY_SCREENED_USED, false)
+            )
+        }
+        set(v) {
+            prefs.edit().apply {
+                if (v == null) {
+                    remove(KEY_SCREENED_NUMBER).remove(KEY_SCREENED_TIME).remove(KEY_SCREENED_USED)
+                } else {
+                    putString(KEY_SCREENED_NUMBER, v.number)
+                    putLong(KEY_SCREENED_TIME, v.time)
+                    putBoolean(KEY_SCREENED_USED, v.used)
+                }
             }.commit()
         }
 
@@ -125,6 +153,9 @@ class Store(ctx: Context) {
         const val KEY_BACKUP_ALARM = "backup_alarm"
         private const val KEY_CURRENT = "current"
         private const val KEY_HISTORY = "history"
+        private const val KEY_SCREENED_NUMBER = "screened_number"
+        private const val KEY_SCREENED_TIME = "screened_time"
+        private const val KEY_SCREENED_USED = "screened_used"
         const val KEY_LOG = "log"
         private const val MAX_HISTORY = 40
         private const val MAX_LOG = 60

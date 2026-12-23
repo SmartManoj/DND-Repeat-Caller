@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Call state and the caller's number (the number needs both permissions). -->
+    <!--
+        The call state. The caller's number comes from a different source in each variant:
+        src/full adds the Call logs permission, and src/play adds a call screening service.
+    -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-    <uses-permission android:name="android.permission.READ_CALL_LOG" />
-    <!-- Contact names, and NotificationManager.matchesCallFilter(). -->
+    <!--
+        Contact names, and NotificationManager.matchesCallFilter(). In the Play variant, Android
+        also needs it before it sends calls from contacts to the screening service.
+    -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Answer and Decline buttons on the alert. -->
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />

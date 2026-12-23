@@ -3,12 +3,14 @@ package com.smartmanoj.dnd
 import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
+import android.app.role.RoleManager
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.widget.Button
@@ -28,6 +30,7 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
     private lateinit var zenView: TextView
     private lateinit var pauseView: TextView
     private lateinit var logView: TextView
+    private var roleAskedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,7 +87,8 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
     private val wanted: List<String>
         get() = buildList {
             add(Manifest.permission.READ_PHONE_STATE)
-            add(Manifest.permission.READ_CALL_LOG)
+            // The Play variant gets the number from the call screening service.
+            if (!BuildConfig.SCREENING_ROLE) add(Manifest.permission.READ_CALL_LOG)
             add(Manifest.permission.READ_CONTACTS)
             add(Manifest.permission.ANSWER_PHONE_CALLS)
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
@@ -104,6 +108,7 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
         val missing = missing()
         when {
             missing.isNotEmpty() -> requestPermissions(missing.toTypedArray(), REQUEST_PERMISSIONS)
+            roleMissing() -> requestRole()
             Notifier.trackingBlocked(this) -> openAppSettings()
             fullScreenBlocked() -> startActivity(
                 Intent(
@@ -112,6 +117,38 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
                 )
             )
         }
+    }
+
+    /** The Play variant gets the caller's number only as the phone's "Caller ID & spam app". */
+    private fun roleMissing(): Boolean = BuildConfig.SCREENING_ROLE && !Screening.roleHeld(this)
+
+    private fun requestRole() {
+        val roles = getSystemService(RoleManager::class.java)
+        if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+            roleAskedAt = SystemClock.elapsedRealtime()
+            // Android accepts a role request only from an activity that waits for the result.
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                roles.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING),
+                REQUEST_ROLE
+            )
+        } else {
+            openDefaultApps()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        // After two refusals Android shows no dialog: the request comes back at once.
+        val noDialog = SystemClock.elapsedRealtime() - roleAskedAt < 700
+        if (requestCode == REQUEST_ROLE && roleMissing() && noDialog) openDefaultApps()
+        refresh()
+    }
+
+    private fun openDefaultApps() {
+        startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
     }
 
     /** Android 14 and later can refuse the full-screen call screen of an app. */
@@ -139,14 +176,20 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
 
     private fun refresh() {
         val missing = missing()
-        val optional = setOf(Manifest.permission.READ_CONTACTS, Manifest.permission.ANSWER_PHONE_CALLS)
+        val optional = if (BuildConfig.SCREENING_ROLE) {
+            // Android sends calls from contacts to the screening service only with Contacts.
+            setOf(Manifest.permission.ANSWER_PHONE_CALLS)
+        } else {
+            setOf(Manifest.permission.READ_CONTACTS, Manifest.permission.ANSWER_PHONE_CALLS)
+        }
         val critical = missing.filterNot { it in optional }
+        val noRole = roleMissing()
         val blocked = Notifier.trackingBlocked(this)
         val noFullScreen = fullScreenBlocked()
 
         statusView.text = when {
             !store.enabled -> "Off"
-            critical.isNotEmpty() || blocked -> "Setup is necessary"
+            critical.isNotEmpty() || noRole || blocked -> "Setup is necessary"
             else -> "Ready"
         }
         val lines = mutableListOf<String>()
@@ -155,6 +198,13 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
         }
         if (Manifest.permission.READ_CONTACTS in missing && critical.isEmpty()) {
             lines += "Without Contacts, the app shows no names."
+        }
+        if (BuildConfig.SCREENING_ROLE && Manifest.permission.READ_CONTACTS in missing) {
+            lines += "Without Contacts, Android does not tell the app about calls from your contacts."
+        }
+        if (noRole) {
+            lines += "This app is not the phone's \"Caller ID & spam app\". Android gives the " +
+                "caller's number only to that app."
         }
         if (blocked && Manifest.permission.POST_NOTIFICATIONS !in missing) {
             lines += "Notifications of this app are off. Turn on the app's notifications and the " +
@@ -169,7 +219,9 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
         }
         detailView.text = lines.joinToString("\n")
         grantButton.visibility =
-            if (missing.isNotEmpty() || blocked || noFullScreen) View.VISIBLE else View.GONE
+            if (missing.isNotEmpty() || noRole || blocked || noFullScreen) View.VISIBLE else View.GONE
+        grantButton.text =
+            if (missing.isEmpty() && noRole) "Set as Caller ID & spam app" else "Allow permissions"
 
         zenView.text = zenText()
         pauseView.text = pauseText()
@@ -214,5 +266,6 @@ class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListe
 
     private companion object {
         const val REQUEST_PERMISSIONS = 1
+        const val REQUEST_ROLE = 2
     }
 }

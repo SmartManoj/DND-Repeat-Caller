@@ -22,8 +22,12 @@ class CallReceiver : BroadcastReceiver() {
 
         Engine.submit(goAsync()) {
             when (state) {
-                TelephonyManager.EXTRA_STATE_RINGING ->
-                    if (hasNumber) Engine.onRinging(app, number) else warnIfNoCallLog(app)
+                TelephonyManager.EXTRA_STATE_RINGING -> when {
+                    // This variant gets no number here: the number comes from the screening service.
+                    BuildConfig.SCREENING_ROLE -> Screening.onRinging(app)
+                    hasNumber -> Engine.onRinging(app, number)
+                    else -> warnIfNoCallLog(app)
+                }
                 TelephonyManager.EXTRA_STATE_OFFHOOK -> Engine.onOffhook(app)
                 TelephonyManager.EXTRA_STATE_IDLE -> Engine.onIdle(app)
             }
