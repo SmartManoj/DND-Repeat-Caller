@@ -43,11 +43,19 @@
             android:theme="@style/CallTheme"
             android:turnScreenOn="true" />
 
-        <!-- PHONE_STATE is a protected broadcast: only the system can send it. -->
+        <!--
+            PHONE_STATE is a protected broadcast: only the system can send it.
+
+            The priority decides how quickly the app sees a call. Android starts the apps that
+            get this broadcast one after the other, in the order of the priority and then of the
+            package name. A bank app or an operator app can use 5 to 9 seconds to start. With the
+            default priority, this app was number 11 in the line on the test phone, and it
+            started 21 seconds after the ring started.
+        -->
         <receiver
             android:name=".CallReceiver"
             android:exported="true">
-            <intent-filter>
+            <intent-filter android:priority="2147483647">
                 <action android:name="android.intent.action.PHONE_STATE" />
             </intent-filter>
         </receiver>
