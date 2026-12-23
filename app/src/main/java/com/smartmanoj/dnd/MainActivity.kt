@@ -1,0 +1,218 @@
+package com.smartmanoj.dnd
+
+import android.Manifest
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.View
+import android.widget.Button
+import android.widget.Switch
+import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Setup, status and the list of recent calls. */
+class MainActivity : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
+
+    private lateinit var store: Store
+    private lateinit var statusView: TextView
+    private lateinit var detailView: TextView
+    private lateinit var grantButton: Button
+    private lateinit var zenView: TextView
+    private lateinit var pauseView: TextView
+    private lateinit var logView: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.main)
+        store = Store(this)
+        Notifier.ensureChannels(this)
+
+        statusView = findViewById(R.id.status)
+        detailView = findViewById(R.id.detail)
+        grantButton = findViewById(R.id.grant)
+        zenView = findViewById(R.id.zen)
+        pauseView = findViewById(R.id.pause)
+        logView = findViewById(R.id.log)
+
+        grantButton.setOnClickListener { requestMissing() }
+        findViewById<Switch>(R.id.enabled).apply {
+            isChecked = store.enabled
+            setOnCheckedChangeListener { _, on ->
+                store.enabled = on
+                refresh()
+            }
+        }
+        findViewById<Switch>(R.id.backup).apply {
+            isChecked = store.backupAlarm
+            setOnCheckedChangeListener { _, on -> store.backupAlarm = on }
+        }
+        findViewById<Button>(R.id.zenSettings).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS))
+        }
+        findViewById<Button>(R.id.appSettings).setOnClickListener { openAppSettings() }
+        findViewById<Button>(R.id.clearLog).setOnClickListener {
+            store.clearLog()
+            refreshLog()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        store.prefs.registerOnSharedPreferenceChangeListener(this)
+        refresh()
+    }
+
+    override fun onPause() {
+        store.prefs.unregisterOnSharedPreferenceChangeListener(this)
+        super.onPause()
+    }
+
+    override fun onSharedPreferenceChanged(prefs: SharedPreferences?, key: String?) {
+        if (key == Store.KEY_LOG) runOnUiThread { refreshLog() }
+    }
+
+    // ---- Permissions ----
+
+    private val wanted: List<String>
+        get() = buildList {
+            add(Manifest.permission.READ_PHONE_STATE)
+            add(Manifest.permission.READ_CALL_LOG)
+            add(Manifest.permission.READ_CONTACTS)
+            add(Manifest.permission.ANSWER_PHONE_CALLS)
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+    private fun missing(): List<String> =
+        wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+
+    private fun label(permission: String): String = when (permission) {
+        Manifest.permission.READ_PHONE_STATE, Manifest.permission.ANSWER_PHONE_CALLS -> "Phone"
+        Manifest.permission.READ_CALL_LOG -> "Call logs"
+        Manifest.permission.READ_CONTACTS -> "Contacts"
+        else -> "Notifications"
+    }
+
+    private fun requestMissing() {
+        val missing = missing()
+        when {
+            missing.isNotEmpty() -> requestPermissions(missing.toTypedArray(), REQUEST_PERMISSIONS)
+            Notifier.trackingBlocked(this) -> openAppSettings()
+            fullScreenBlocked() -> startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.fromParts("package", packageName, null)
+                )
+            )
+        }
+    }
+
+    /** Android 14 and later can refuse the full-screen call screen of an app. */
+    private fun fullScreenBlocked(): Boolean =
+        Build.VERSION.SDK_INT >= 34 &&
+            !getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        // Android shows no dialog after two refusals. Then only the settings page can help.
+        val blocked = missing().any { !shouldShowRequestPermissionRationale(it) }
+        if (code == REQUEST_PERMISSIONS && blocked && results.all { it != PackageManager.PERMISSION_GRANTED }) {
+            openAppSettings()
+        }
+        refresh()
+    }
+
+    private fun openAppSettings() {
+        startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+        )
+    }
+
+    // ---- Status ----
+
+    private fun refresh() {
+        val missing = missing()
+        val optional = setOf(Manifest.permission.READ_CONTACTS, Manifest.permission.ANSWER_PHONE_CALLS)
+        val critical = missing.filterNot { it in optional }
+        val blocked = Notifier.trackingBlocked(this)
+        val noFullScreen = fullScreenBlocked()
+
+        statusView.text = when {
+            !store.enabled -> "Off"
+            critical.isNotEmpty() || blocked -> "Setup is necessary"
+            else -> "Ready"
+        }
+        val lines = mutableListOf<String>()
+        if (missing.isNotEmpty()) {
+            lines += "Permissions that are off: " + missing.map(::label).distinct().joinToString(", ") + "."
+        }
+        if (Manifest.permission.READ_CONTACTS in missing && critical.isEmpty()) {
+            lines += "Without Contacts, the app shows no names."
+        }
+        if (blocked && Manifest.permission.POST_NOTIFICATIONS !in missing) {
+            lines += "Notifications of this app are off. Turn on the app's notifications and the " +
+                "category \"Call tracking (silent)\"."
+        }
+        if (noFullScreen) {
+            lines += "Full-screen notifications of this app are off. The phone rings, but the call " +
+                "screen does not open on a locked phone."
+        }
+        if (lines.isEmpty()) {
+            lines += "If the same number calls again in 15 minutes, the phone rings during Do Not Disturb."
+        }
+        detailView.text = lines.joinToString("\n")
+        grantButton.visibility =
+            if (missing.isNotEmpty() || blocked || noFullScreen) View.VISIBLE else View.GONE
+
+        zenView.text = zenText()
+        pauseView.text = pauseText()
+        refreshLog()
+    }
+
+    private fun zenText(): String {
+        val zen = ZenState.read(getSystemService(NotificationManager::class.java))
+        return when {
+            !zen.on -> "Do Not Disturb is off now. All calls ring."
+            !zen.priority -> "Do Not Disturb is on in a mode that silences all calls. No call can ring."
+            !zen.policyKnown -> "Do Not Disturb is on."
+            zen.callsFromAnyone -> "Do Not Disturb is on. Calls allowed from: anyone. All calls ring."
+            zen.repeatCallersAllowed ->
+                "Do Not Disturb is on. Calls allowed from: ${zen.callSendersText}. Repeat callers: allowed."
+            else ->
+                "Do Not Disturb is on. Calls allowed from: ${zen.callSendersText}. Repeat callers: NOT allowed.\n" +
+                    "To let repeat callers ring, open the active mode, then People > Calls, and turn on " +
+                    "\"Allow repeat callers\"."
+        }
+    }
+
+    private fun pauseText(): String {
+        val exempt = Build.VERSION.SDK_INT < 30 || packageManager.isAutoRevokeWhitelisted
+        return if (exempt) {
+            "Android will not pause this app when you do not open it."
+        } else {
+            "Android pauses apps that you do not open for some months, and removes their permissions. " +
+                "In App settings, turn off \"Pause app activity if unused\"."
+        }
+    }
+
+    private fun refreshLog() {
+        val format = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
+        val lines = store.logLines()
+        logView.text = if (lines.isEmpty()) {
+            "No calls yet."
+        } else {
+            lines.joinToString("\n\n") { (time, text) -> format.format(Date(time)) + "\n" + text }
+        }
+    }
+
+    private companion object {
+        const val REQUEST_PERMISSIONS = 1
+    }
+}

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Test switches. Only adb can send to this receiver: other apps cannot hold DUMP. -->
+        <receiver
+            android:name=".DebugReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.smartmanoj.dnd.DEBUG" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- For the temporary Do Not Disturb rule (calls: none, repeat callers: allowed). -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!-- For tests without sound: sets a silent ringtone and puts the first one back. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+
+    <application
+        android:allowBackup="false"
+        android:label="DND Test Caller">
+
+        <!-- Test commands (see Cmd.kt). Only adb can send them: other apps cannot hold DUMP. -->
+        <receiver
+            android:name=".Cmd"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.smartmanoj.dnd.testcaller.CMD" />
+            </intent-filter>
+        </receiver>
+
+        <!-- A Do Not Disturb rule must have a settings screen. -->
+        <activity
+            android:name=".ZenConfig"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- One silent audio file, read-only (see SilentProvider.kt). Android reads it. -->
+        <provider
+            android:name=".SilentProvider"
+            android:authorities="com.smartmanoj.dnd.testcaller.silent"
+            android:exported="true" />
+
+        <service
+            android:name=".FakeConnectionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
+        </service>
+    </application>
+
+</manifest>

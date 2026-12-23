@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DND Repeat Caller</string>
+
+    <color name="ic_bg">#1B8A5A</color>
+    <color name="call_bg">#101418</color>
+    <color name="call_accent">#4ADE80</color>
+    <color name="call_text">#FFFFFF</color>
+    <color name="call_text_dim">#B8C0CC</color>
+    <color name="call_red">#E5484D</color>
+    <color name="call_green">#1FA463</color>
+</resources>
